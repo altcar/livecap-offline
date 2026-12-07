@@ -1,4 +1,4 @@
-# LiveCap Offline v1.3.0
+# LiveCap Offline v1.4.0
 
 An installable Android app that shows live captions on screen and streams them to any device through Cloudflare Workers — no same-Wi-Fi requirement.
 
@@ -49,6 +49,17 @@ Google's app uses private/proprietary APIs and models. With only public Android 
 - hearing-aid amplification / private Samsung lockscreen widgets.
 
 The UI and the feasible functional surface are reproduced; the proprietary internals are not.
+
+## Why captions can be empty (v1.4.0 fix)
+
+Android's built-in recognizer does **not** ship all languages offline. If the selected language has no offline pack, it returns `ERROR_LANGUAGE_UNAVAILABLE` (13) immediately and no words appear. v1.4.0 handles this:
+
+- Tries other installed-style language tags in order (en-GB → en-US → en-GB → en-IN; zh-HK → zh-CN → zh-TW).
+- If none work, switches to **network recognition** automatically (status shows what happened).
+- Home screen has one-tap **Use online recognition** and **Speech settings** buttons.
+- Settings has an "if offline pack is missing, try other languages then network" toggle.
+
+Note: an emulator has no real microphone speech input, so captions will stay empty there even when recognition is configured correctly. Test on a real phone. For fully offline use, install the matching offline speech pack in Android Settings → Voice input / Languages.
 
 ## Tidy transcript (v1.3.0)
 

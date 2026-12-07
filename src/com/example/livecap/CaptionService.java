@@ -71,6 +71,8 @@ public class CaptionService extends Service {
     private String currentText = "";
     private String currentKind = "";
     private String currentLang = "";
+    private String languageOverride;
+    private int offlineAttempt;
     private final List<String> transcript = new ArrayList<String>();
     private String lastStoredFinal = "";
     private int languageTurn;
@@ -208,6 +210,8 @@ public class CaptionService extends Service {
             return;
         }
         recording = true;
+        offlineAttempt = 0;
+        languageOverride = null;
         Prefs.setRunning(this, true);
         status = "Starting...";
         store.ensureOpen();
@@ -254,8 +258,10 @@ public class CaptionService extends Service {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(listener);
         }
-        currentLang = Prefs.dual(this) && languageTurn % 2 == 1
-                ? Prefs.lang2(this) : Prefs.lang(this);
+        currentLang = languageOverride != null && languageOverride.length() > 0
+                ? languageOverride
+                : (Prefs.dual(this) && languageTurn % 2 == 1
+                    ? Prefs.lang2(this) : Prefs.lang(this));
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentLang);
@@ -335,6 +341,13 @@ public class CaptionService extends Service {
             }
         }, "livecap-gate");
         gateThread.start();
+    }
+
+    private String[] fallbackLanguages(String base) {
+        if (base != null && base.startsWith("zh")) {
+            return new String[]{base, "zh-HK", "zh-CN", "zh-TW"};
+        }
+        return new String[]{base == null ? "en-GB" : base, "en-US", "en-GB", "en-IN"};
     }
 
     private String errorText(int code) {
@@ -478,10 +491,26 @@ public class CaptionService extends Service {
                 return;
             } else if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
                     || code == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) {
-                status = "Offline language pack missing for " + Prefs.lang(CaptionService.this)
-                        + " - install it, then restart recording";
-                updateNotification();
-                return;
+                if (Prefs.fallback(CaptionService.this) && Prefs.offline(CaptionService.this)) {
+                    String[] candidates = fallbackLanguages(Prefs.lang(CaptionService.this));
+                    offlineAttempt++;
+                    if (offlineAttempt < candidates.length) {
+                        languageOverride = candidates[offlineAttempt];
+                        status = "Offline pack missing - trying " + languageOverride;
+                        backoff = 400;
+                        scheduleRestart(400);
+                    } else {
+                        languageOverride = null;
+                        Prefs.setOffline(CaptionService.this, false);
+                        status = "No offline pack available - using network recognition";
+                        backoff = 400;
+                        scheduleRestart(400);
+                    }
+                } else {
+                    status = "Offline language pack missing for " + Prefs.lang(CaptionService.this)
+                            + " - install it or enable online recognition in Settings";
+                    scheduleRestart(30000);
+                }
             } else {
                 status = errorText(code) + " - retrying in " + (backoff / 1000) + "s";
                 scheduleRestart(backoff);

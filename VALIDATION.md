@@ -1,4 +1,4 @@
-# Validation report (v1.3.0)
+# Validation report (v1.4.0)
 
 Validated with a signed APK on an Android 15 (API 35) x86_64 emulator with KVM.
 
@@ -21,6 +21,8 @@ Validated with a signed APK on an Android 15 (API 35) x86_64 emulator with KVM.
 | Tidy merging of growing hypotheses | Pass — 6 injected hypotheses (`Is`, `Is that`, `Is that for for`, ...) produced 4 final lines; local JSONL and home screen both tidy |
 | Home screen shows full transcript | Pass — all accumulated final lines visible in the caption card |
 | Worker SSE path fix + tidy transcript | Pass — viewer HTML uses `/r/<room>/events`; `/r/<room>/transcript` returned 4 merged lines for a fresh room |
+| Empty-caption diagnosis | Confirmed on emulator: `SodaSpeechRecognizer: Failed to get language pack of required locale: error 13` for en-GB; app now falls through languages then network, and reached `Listening...` after fallback |
+| One-tap online mode + speech settings buttons | Added to home screen; Settings fallback toggle added |
 
 Worker: `https://livecap-share.hheylau.workers.dev` (deployed on Cloudflare, KV binding `CAPTIONS`, secret `PUBLISH_TOKEN`, workers.dev subdomain enabled).
 

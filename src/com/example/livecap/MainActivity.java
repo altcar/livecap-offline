@@ -157,6 +157,43 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(pill, fullWidth());
 
+        LinearLayout quick = new LinearLayout(this);
+        quick.setOrientation(LinearLayout.HORIZONTAL);
+        Button online = smallButton("Use online recognition");
+        online.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Prefs.setOffline(MainActivity.this, false);
+                Prefs.setFallback(MainActivity.this, false);
+                status = "Switching to online recognition...";
+                refresh();
+                if (CaptionService.INSTANCE != null && CaptionService.INSTANCE.isRecording()) {
+                    startService(new Intent(MainActivity.this, CaptionService.class)
+                            .setAction(CaptionService.ACTION_STOP));
+                    handler.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            startForegroundService(new Intent(MainActivity.this, CaptionService.class)
+                                    .setAction(CaptionService.ACTION_START));
+                        }
+                    }, 400);
+                }
+            }
+        });
+        Button speechSettings = smallButton("Speech settings");
+        speechSettings.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)); }
+                catch (Throwable t) {
+                    try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); }
+                    catch (Throwable ignored) {}
+                }
+            }
+        });
+        quick.addView(online, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        quick.addView(speechSettings, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(quick, topMargin(dp(8)));
+
         LinearLayout card = card(22, 22, 0, 24);
         card.setOrientation(LinearLayout.VERTICAL);
         TextView live = new TextView(this);

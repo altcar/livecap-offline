@@ -26,7 +26,7 @@ import android.widget.Toast;
 public class SettingsActivity extends Activity {
     private Spinner language, language2;
     private CheckBox offline, battery, autoLaunch, autoBoot, remote, lan, saveLocal,
-            dual, punctuate, keepOn, soundAlert;
+            dual, punctuate, keepOn, soundAlert, fallback;
     private EditText workerUrl, room, token, textSizeField;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -75,6 +75,7 @@ public class SettingsActivity extends Activity {
         speech.addView(language2Spinner, fullWidth());
 
         offline = check(speech, "Offline only - never send audio to the cloud", Prefs.offline(this));
+        fallback = check(speech, "If offline pack is missing, try other languages then network", Prefs.fallback(this));
         dual = check(speech, "Bilingual mode - alternate between both languages", Prefs.dual(this));
         punctuate = check(speech, "Capitalise and add punctuation", Prefs.punctuate(this));
         soundAlert = check(speech, "Sound detected alert on loud noises", Prefs.soundAlert(this));
@@ -172,6 +173,7 @@ public class SettingsActivity extends Activity {
         try { Prefs.setTextSize(this, Integer.parseInt(textSizeField.getText().toString())); }
         catch (Throwable ignored) {}
         Prefs.setOffline(this, offline.isChecked());
+        Prefs.setFallback(this, fallback.isChecked());
         Prefs.setBatterySaver(this, battery.isChecked());
         Prefs.setAutoStartLaunch(this, autoLaunch.isChecked());
         Prefs.setAutoStart(this, autoBoot.isChecked());

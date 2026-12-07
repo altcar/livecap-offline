@@ -26,6 +26,7 @@ public final class Prefs {
     private static final String TEXT_SIZE = "text_size";
     private static final String KEEP_ON = "keep_on";
     private static final String SOUND_ALERT = "sound_alert";
+    private static final String FALLBACK = "fallback";
 
     private Prefs() {}
 
@@ -129,4 +130,7 @@ public final class Prefs {
 
     public static boolean soundAlert(Context c) { return p(c).getBoolean(SOUND_ALERT, true); }
     public static void setSoundAlert(Context c, boolean v) { p(c).edit().putBoolean(SOUND_ALERT, v).apply(); }
+
+    public static boolean fallback(Context c) { return p(c).getBoolean(FALLBACK, true); }
+    public static void setFallback(Context c, boolean v) { p(c).edit().putBoolean(FALLBACK, v).apply(); }
 }
