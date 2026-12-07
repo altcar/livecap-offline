@@ -13,6 +13,13 @@ public final class Prefs {
     private static final String AUTOSTART = "autostart";
     private static final String RUNNING = "running";
     private static final String LAST = "last";
+    private static final String SAVE_LOCAL = "save_local";
+    private static final String REMOTE = "remote";
+    private static final String URL = "worker_url";
+    private static final String ROOM = "room";
+    private static final String TOKEN = "token";
+    private static final String LAN = "lan";
+    private static final String AUTOSTART_LAUNCH = "autostart_launch";
 
     private Prefs() {}
 
@@ -75,4 +82,27 @@ public final class Prefs {
     public static void setLast(Context c, String s) {
         p(c).edit().putString(LAST, s).apply();
     }
+
+    public static boolean saveLocal(Context c) { return p(c).getBoolean(SAVE_LOCAL, true); }
+    public static void setSaveLocal(Context c, boolean v) { p(c).edit().putBoolean(SAVE_LOCAL, v).apply(); }
+
+    public static boolean remote(Context c) { return p(c).getBoolean(REMOTE, true); }
+    public static void setRemote(Context c, boolean v) { p(c).edit().putBoolean(REMOTE, v).apply(); }
+
+    public static String workerUrl(Context c) {
+        return p(c).getString(URL, "https://livecap-share.hheylau.workers.dev");
+    }
+    public static void setWorkerUrl(Context c, String s) { p(c).edit().putString(URL, s).apply(); }
+
+    public static String room(Context c) { return p(c).getString(ROOM, "live"); }
+    public static void setRoom(Context c, String s) { p(c).edit().putString(ROOM, s).apply(); }
+
+    public static String token(Context c) { return p(c).getString(TOKEN, "livecap-2026-public"); }
+    public static void setToken(Context c, String s) { p(c).edit().putString(TOKEN, s).apply(); }
+
+    public static boolean lan(Context c) { return p(c).getBoolean(LAN, false); }
+    public static void setLan(Context c, boolean v) { p(c).edit().putBoolean(LAN, v).apply(); }
+
+    public static boolean autoStartLaunch(Context c) { return p(c).getBoolean(AUTOSTART_LAUNCH, true); }
+    public static void setAutoStartLaunch(Context c, boolean v) { p(c).edit().putBoolean(AUTOSTART_LAUNCH, v).apply(); }
 }

@@ -25,7 +25,11 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.Log;
 
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Locale;
 
 /**
@@ -63,8 +67,11 @@ public class CaptionService extends Service {
     private Thread gateThread;
     private String status = "Idle";
     private String lastFinal = "";
+    private String currentText = "";
+    private String currentKind = "";
     private long lastPartialWrite;
     private int backoff = 400;
+    private final SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US);
 
     @Override
     public void onCreate() {
@@ -196,7 +203,7 @@ public class CaptionService extends Service {
         status = "Starting...";
         store.ensureOpen();
         acquireWakeLock();
-        if (Prefs.stream(this)) streamer.start();
+        if (Prefs.lan(this)) streamer.start();
         if (recognizer == null) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(listener);
@@ -339,14 +346,32 @@ public class CaptionService extends Service {
     }
 
     private void commit(String text, boolean isFinal, String kind) {
-        String json = store.append(text, isFinal, kind);
+        String json;
+        if (Prefs.saveLocal(this)) {
+            json = store.append(text, isFinal, kind);
+        } else {
+            try {
+                json = new JSONObject()
+                        .put("ts", iso.format(new Date()))
+                        .put("kind", kind)
+                        .put("text", text)
+                        .put("final", isFinal)
+                        .toString();
+            } catch (Throwable t) {
+                json = null;
+            }
+        }
         if (json == null) return;
-        streamer.broadcast(json);
+        currentText = text;
+        currentKind = kind;
+        CaptionRelay.getInstance(this).publish(this, json);
+        if (Prefs.lan(this)) streamer.broadcast(json);
         if (isFinal) {
             lastFinal = text;
             Prefs.setLast(this, text);
         }
         acquireWakeLock();
+        sendStatus();
     }
 
     private final RecognitionListener listener = new RecognitionListener() {
@@ -415,6 +440,11 @@ public class CaptionService extends Service {
         i.putExtra("battery", Prefs.batterySaver(this));
         i.putExtra("stream", Prefs.stream(this));
         i.putExtra("clients", streamer.clientCount());
+        i.putExtra("text", currentText);
+        i.putExtra("kind", currentKind);
+        i.putExtra("watchUrl", CaptionRelay.getInstance(this).watchUrl(this));
+        i.putExtra("saveLocal", Prefs.saveLocal(this));
+        i.putExtra("remote", Prefs.remote(this));
         sendBroadcast(i);
     }
 
@@ -428,12 +458,22 @@ public class CaptionService extends Service {
 
     /** Validation hook: feeds a line through the exact same save + stream pipeline. */
     public static void injectCaption(Context c, String text) {
-        CaptionStore st = CaptionStore.getInstance(c);
-        String json = st.append(text, true, "test");
-        CaptionStreamer cs = CaptionStreamer.getInstance(c);
-        cs.start();
-        Log.d(TAG, "inject " + text + " clients=" + cs.clientCount() + " json=" + json);
-        if (json != null) cs.broadcast(json);
+        String json;
+        if (Prefs.saveLocal(c)) {
+            json = CaptionStore.getInstance(c).append(text, true, "test");
+        } else {
+            try {
+                json = new JSONObject().put("ts", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US).format(new Date()))
+                        .put("kind", "test").put("text", text).put("final", true).toString();
+            } catch (Throwable t) { json = null; }
+        }
+        CaptionRelay.getInstance(c).publish(c, json);
+        if (Prefs.lan(c) && json != null) {
+            CaptionStreamer cs = CaptionStreamer.getInstance(c);
+            cs.start();
+            cs.broadcast(json);
+        }
+        Log.d(TAG, "inject " + text + " json=" + json);
         Prefs.setLast(c, text);
     }
 

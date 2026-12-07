@@ -3,109 +3,91 @@ package com.example.livecap;
 import android.Manifest;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PowerManager;
-import android.provider.Settings;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.Toast;
 
-import java.util.ArrayList;
-import java.util.List;
-
+/** Caption-first screen. Recording starts automatically when the app is opened. */
 public class MainActivity extends Activity {
-    private static final String[] LANG_LABELS = {
-            "English (US)", "English (UK)", "Deutsch", "Français", "Español",
-            "Português (BR)", "Italiano", "日本語", "한국어", "中文 (简体)"
-    };
-    private static final String[] LANG_TAGS = {
-            "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "pt-BR",
-            "it-IT", "ja-JP", "ko-KR", "zh-CN"
-    };
-
     private TextView statusView;
-    private TextView lastView;
-    private TextView infoView;
-    private Button startButton;
-    private Spinner languageSpinner;
-    private CheckBox offlineBox;
-    private CheckBox batteryBox;
-    private CheckBox streamBox;
-    private CheckBox autostartBox;
+    private TextView captionView;
+    private TextView metaView;
+    private Button recordButton;
+    private View statusDot;
+    private String watchUrl = "";
 
-    private boolean mRecording;
-    private String mStatus = "Idle";
-    private String mLast = "";
-    private String mIp = "unknown";
-    private int mClients;
+    private boolean recording;
+    private String status = "Starting...";
+    private String caption = "Tap the microphone and start speaking - captions appear here.";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable ticker = new Runnable() {
-        @Override public void run() {
-            refreshUi();
-            handler.postDelayed(this, 1000);
-        }
+        @Override public void run() { refresh(); handler.postDelayed(this, 1000); }
     };
-    private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
+    private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            mRecording = i.getBooleanExtra("recording", false);
-            mStatus = i.getStringExtra("status");
-            mLast = i.getStringExtra("last");
-            mIp = i.getStringExtra("ip");
-            mClients = i.getIntExtra("clients", 0);
-            if (mStatus == null) mStatus = "";
-            if (mLast == null) mLast = "";
-            refreshUi();
+            recording = i.getBooleanExtra("recording", false);
+            String s = i.getStringExtra("status");
+            String t = i.getStringExtra("text");
+            String u = i.getStringExtra("watchUrl");
+            if (s != null) status = s;
+            if (t != null && t.length() > 0) caption = t;
+            if (u != null) watchUrl = u;
+            refresh();
         }
     };
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(Color.parseColor("#080D18"));
         setContentView(buildUi());
-        requestNeededPermissions();
-        mIp = Util.localIp(this);
-        refreshUi();
+        requestPermissionsIfNeeded();
+        autoStart();
+        watchUrl = CaptionRelay.getInstance(this).watchUrl(this);
+        refresh();
     }
 
-    @Override
-    protected void onStart() {
+    @Override protected void onStart() {
         super.onStart();
         IntentFilter filter = new IntentFilter(CaptionService.ACTION_STATUS);
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(statusReceiver, filter);
-        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(receiver, filter);
         handler.post(ticker);
     }
 
-    @Override
-    protected void onStop() {
+    @Override protected void onStop() {
         handler.removeCallbacks(ticker);
-        try { unregisterReceiver(statusReceiver); } catch (Throwable ignored) {}
+        try { unregisterReceiver(receiver); } catch (Throwable ignored) {}
         super.onStop();
     }
 
-    private void requestNeededPermissions() {
-        List<String> needed = new ArrayList<String>();
+    private boolean hasPermissions() {
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+        boolean notif = Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+        return mic && notif;
+    }
+
+    private void requestPermissionsIfNeeded() {
+        if (hasPermissions()) return;
+        java.util.List<String> needed = new java.util.ArrayList<String>();
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -115,181 +97,175 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED) {
             needed.add(Manifest.permission.RECORD_AUDIO);
         }
-        if (!needed.isEmpty()) requestPermissions(needed.toArray(new String[0]), 7);
+        requestPermissions(needed.toArray(new String[0]), 7);
     }
 
-    @Override
-    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
-        refreshUi();
+        autoStart();
+    }
+
+    private void autoStart() {
+        if (!Prefs.autoStartLaunch(this) || !hasPermissions()) return;
+        if (CaptionService.INSTANCE != null && CaptionService.INSTANCE.isRecording()) return;
+        startForegroundService(new Intent(this, CaptionService.class).setAction(CaptionService.ACTION_START));
     }
 
     private View buildUi() {
-        int pad = dp(18);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, pad);
+        root.setBackgroundColor(Color.parseColor("#080D18"));
+        root.setPadding(dp(22), dp(28), dp(22), dp(28));
 
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("LiveCap Offline");
-        title.setTextSize(24);
-        title.setTextColor(0xFF101828);
-        root.addView(title);
-
-        TextView note = new TextView(this);
-        note.setText("On-device captions, crash-safe saving, and live text streaming to another device.");
-        note.setTextSize(13);
-        note.setTextColor(0xFF526071);
-        root.addView(note);
-
-        statusView = addText(root, "", 17, 0xFF101828, dp(16));
-
-        startButton = new Button(this);
-        startButton.setText("Start recording");
-        startButton.setOnClickListener(new android.view.View.OnClickListener() {
-            @Override public void onClick(android.view.View v) { toggleRecording(); }
+        title.setText("LiveCap");
+        title.setTextSize(30);
+        title.setTextColor(Color.WHITE);
+        header.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button settings = smallButton("Settings");
+        settings.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, SettingsActivity.class)); }
         });
-        root.addView(startButton, fullWidth());
+        header.addView(settings);
+        root.addView(header);
 
-        TextView langLabel = addText(root, "Recognition language (offline pack must be installed)", 13, 0xFF526071, dp(14));
-        langLabel.setAllCaps(false);
-        languageSpinner = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
-                android.R.layout.simple_spinner_item, LANG_LABELS);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        languageSpinner.setAdapter(adapter);
-        String currentLang = Prefs.lang(this);
-        for (int k = 0; k < LANG_TAGS.length; k++) {
-            if (LANG_TAGS[k].equals(currentLang)) { languageSpinner.setSelection(k); break; }
-        }
-        root.addView(languageSpinner, fullWidth());
+        TextView subtitle = new TextView(this);
+        subtitle.setText("On-device captions • streamed to any device");
+        subtitle.setTextSize(13);
+        subtitle.setTextColor(Color.parseColor("#8EA1BD"));
+        root.addView(subtitle, topMargin(dp(2)));
 
-        offlineBox = addCheck(root, "Offline only (no cloud, no data used)", Prefs.offline(this));
-        batteryBox = addCheck(root, "Battery saver (voice-gated listening)", Prefs.batterySaver(this));
-        streamBox = addCheck(root, "Stream text to other devices on Wi-Fi", Prefs.stream(this));
-        autostartBox = addCheck(root, "Auto-start recording after reboot", Prefs.autoStart(this));
+        LinearLayout pill = card(14, 14, 0, 18);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        statusDot = new View(this);
+        statusDot.setBackground(dot(Color.parseColor("#FF5470")));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(10), dp(10));
+        dotLp.rightMargin = dp(10);
+        pill.addView(statusDot, dotLp);
+        statusView = new TextView(this);
+        statusView.setText("Starting...");
+        statusView.setTextSize(13);
+        statusView.setTextColor(Color.parseColor("#B8C8E0"));
+        pill.addView(statusView, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(pill, fullWidth());
 
-        Button batteryButton = button(root, "Remove battery optimisation (recommended)");
-        batteryButton.setOnClickListener(new android.view.View.OnClickListener() {
-            @Override public void onClick(android.view.View v) { requestBatteryExemption(); }
+        LinearLayout card = card(22, 22, 0, 24);
+        card.setOrientation(LinearLayout.VERTICAL);
+        TextView live = new TextView(this);
+        live.setText("●  LIVE CAPTION");
+        live.setTextSize(12);
+        live.setTextColor(Color.parseColor("#FF7A90"));
+        card.addView(live);
+        captionView = new TextView(this);
+        captionView.setText(caption);
+        captionView.setTextSize(27);
+        captionView.setTextColor(Color.WHITE);
+        captionView.setKeepScreenOn(true);
+        card.addView(captionView, topMargin(dp(14)));
+        root.addView(card, fullWidth());
+
+        recordButton = bigButton("Stop recording", Color.parseColor("#2D8CFF"));
+        recordButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggle(); }
         });
+        root.addView(recordButton, topMargin(dp(6)));
 
-        Button testButton = button(root, "Send test caption (validate save + stream)");
-        testButton.setOnClickListener(new android.view.View.OnClickListener() {
-            @Override public void onClick(android.view.View v) {
-                String text = "Test caption " + java.text.DateFormat.getTimeInstance().format(new java.util.Date());
-                CaptionService.injectCaption(getApplicationContext(), text);
-                mLast = text;
-                refreshUi();
-                Toast.makeText(MainActivity.this, "Test caption saved and broadcast", Toast.LENGTH_SHORT).show();
+        Button open = bigButton("Open live caption page", Color.parseColor("#182238"));
+        open.setTextColor(Color.parseColor("#9FD4FF"));
+        open.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (watchUrl.length() > 0) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(watchUrl)));
             }
         });
+        root.addView(open, topMargin(dp(10)));
 
-        Button copyButton = button(root, "Copy connection info + caption folder");
-        copyButton.setOnClickListener(new android.view.View.OnClickListener() {
-            @Override public void onClick(android.view.View v) { copyInfo(); }
-        });
-
-        addText(root, "LATEST CAPTION", 12, 0xFF526071, dp(18));
-        lastView = addText(root, "(none yet)", 16, 0xFF101828, dp(2));
-
-        addText(root, "CONNECTION & STORAGE", 12, 0xFF526071, dp(18));
-        infoView = addText(root, "", 13, 0xFF101828, dp(2));
+        metaView = new TextView(this);
+        metaView.setTextSize(12);
+        metaView.setTextColor(Color.parseColor("#6D84A6"));
+        root.addView(metaView, topMargin(dp(20)));
 
         ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.parseColor("#080D18"));
         sv.addView(root, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         return sv;
     }
 
-    private TextView addText(LinearLayout parent, String text, float size, int color, int topMargin) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextSize(size);
-        tv.setTextColor(color);
-        LinearLayout.LayoutParams lp = fullWidth();
-        lp.topMargin = topMargin;
-        parent.addView(tv, lp);
-        return tv;
+    private void toggle() {
+        boolean on = CaptionService.INSTANCE != null && CaptionService.INSTANCE.isRecording();
+        Intent i = new Intent(this, CaptionService.class);
+        i.setAction(on ? CaptionService.ACTION_STOP : CaptionService.ACTION_START);
+        if (on) startService(i); else startForegroundService(i);
     }
 
-    private CheckBox addCheck(LinearLayout parent, String label, boolean checked) {
-        CheckBox cb = new CheckBox(this);
-        cb.setText(label);
-        cb.setChecked(checked);
-        cb.setTextColor(0xFF101828);
-        parent.addView(cb, fullWidth());
-        return cb;
+    private void refresh() {
+        if (statusView == null) return;
+        statusView.setText(status);
+        statusDot.setBackground(dot(recording ? Color.parseColor("#3DDC84") : Color.parseColor("#FF5470")));
+        captionView.setText(caption);
+        recordButton.setText(recording ? "Stop recording" : "Start recording");
+        recordButton.setBackgroundColor(recording ? Color.parseColor("#2D8CFF") : Color.parseColor("#1D8F5A"));
+        metaView.setText("Stream: " + (Prefs.remote(this) ? "workers.dev / " + Prefs.room(this) : "off")
+                + "\nLocal save: " + (Prefs.saveLocal(this) ? "on" : "off")
+                + "\n" + watchUrl);
     }
 
-    private Button button(LinearLayout parent, String label) {
-        Button b = new Button(this);
-        b.setText(label);
-        parent.addView(b, fullWidth());
-        return b;
-    }
+    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
 
     private LinearLayout.LayoutParams fullWidth() {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
-    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
-
-    private void toggleRecording() {
-        boolean on = CaptionService.INSTANCE != null && CaptionService.INSTANCE.isRecording();
-        Intent i = new Intent(this, CaptionService.class);
-        i.setAction(on ? CaptionService.ACTION_STOP : CaptionService.ACTION_START);
-        if (on) startService(i); else startForegroundService(i);
-        Prefs.setOffline(this, offlineBox.isChecked());
-        Prefs.setBatterySaver(this, batteryBox.isChecked());
-        Prefs.setStream(this, streamBox.isChecked());
-        Prefs.setAutoStart(this, autostartBox.isChecked());
-        Prefs.setLang(this, LANG_TAGS[languageSpinner.getSelectedItemPosition()]);
+    private LinearLayout.LayoutParams topMargin(int m) {
+        LinearLayout.LayoutParams lp = fullWidth();
+        lp.topMargin = m;
+        return lp;
     }
 
-    private void requestBatteryExemption() {
-        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
-            Toast.makeText(this, "Battery optimisation is already disabled for LiveCap", Toast.LENGTH_LONG).show();
-            return;
-        }
-        try {
-            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-            i.setData(Uri.parse("package:" + getPackageName()));
-            startActivity(i);
-        } catch (Throwable t) {
-            try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
-            catch (Throwable ignored) {}
-        }
+    private LinearLayout card(int l, int t, int r, int b) {
+        LinearLayout c = new LinearLayout(this);
+        c.setBackground(cardDrawable());
+        c.setPadding(dp(l), dp(t), dp(r), dp(b));
+        return c;
     }
 
-    private void copyInfo() {
-        String text = "LiveCap captions on the lockscreen: press play.\n"
-                + "Browser (same Wi-Fi): http://" + mIp + ":" + CaptionStreamer.HTTP_PORT + "/\n"
-                + "PowerShell: see live-caption.ps1 in the windows folder of this project.\n"
-                + "TCP: " + mIp + ":" + CaptionStreamer.TCP_PORT + " (newline JSON)\n"
-                + "Caption files: " + CaptionStore.getInstance(this).dir().getAbsolutePath();
-        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("LiveCap", text));
-        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
+    private GradientDrawable cardDrawable() {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(Color.parseColor("#111B2E"));
+        d.setCornerRadius(dp(18));
+        d.setStroke(1, Color.parseColor("#24334D"));
+        return d;
     }
 
-    private void refreshUi() {
-        if (statusView == null) return;
-        if (!offlineBox.isChecked() && !Prefs.offline(this)) offlineBox.setChecked(false);
-        startButton.setText(mRecording ? "Stop recording" : "Start recording");
-        statusView.setText(mRecording ? ("RECORDING - " + mStatus) : ("Stopped - " + mStatus));
-        lastView.setText(mLast.length() > 0 ? mLast : "(none yet)");
+    private GradientDrawable dot(int color) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(color);
+        return d;
+    }
 
-        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        boolean ignored = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
-        infoView.setText("Phone IP: " + mIp
-                + "\nBrowser: http://" + mIp + ":" + CaptionStreamer.HTTP_PORT + "/"
-                + "\nTCP: " + mIp + ":" + CaptionStreamer.TCP_PORT
-                + "\nConnected laptop clients: " + mClients
-                + "\nSaved to: " + CaptionStore.getInstance(this).dir().getAbsolutePath()
-                + "\nBattery optimisation: " + (ignored ? "DISABLED (good)" : "ON - tap the button below")
-                + "\nOffline recognition: " + (Prefs.offline(this) ? "on" : "off"));
+    private Button smallButton(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(12);
+        b.setTextColor(Color.parseColor("#9FD4FF"));
+        b.setBackgroundColor(Color.parseColor("#182238"));
+        return b;
+    }
+
+    private Button bigButton(String text, int color) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(16);
+        b.setTextColor(Color.WHITE);
+        b.setBackgroundColor(color);
+        return b;
     }
 }

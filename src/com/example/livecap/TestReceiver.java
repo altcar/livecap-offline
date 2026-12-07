@@ -22,8 +22,16 @@ public class TestReceiver extends BroadcastReceiver {
         }
         String text = intent.getStringExtra("text");
         if (text != null && text.length() > 0) {
-            try { CaptionService.injectCaption(c, text); }
-            catch (Throwable t) { Log.e("LiveCap", "inject failed", t); }
+            try {
+                CaptionService.injectCaption(c, text);
+                Intent status = new Intent(CaptionService.ACTION_STATUS).setPackage(c.getPackageName());
+                status.putExtra("text", text);
+                status.putExtra("recording", CaptionService.INSTANCE != null
+                        && CaptionService.INSTANCE.isRecording());
+                status.putExtra("status", "Test caption streamed");
+                status.putExtra("watchUrl", CaptionRelay.getInstance(c).watchUrl(c));
+                c.sendBroadcast(status);
+            } catch (Throwable t) { Log.e("LiveCap", "inject failed", t); }
         }
         if ("com.example.livecap.TEST_CRASH".equals(intent.getAction())) {
             throw new RuntimeException("LiveCap validation crash - captions must survive");
