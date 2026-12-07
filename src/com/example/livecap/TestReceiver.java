@@ -21,6 +21,10 @@ public class TestReceiver extends BroadcastReceiver {
             return;
         }
         String text = intent.getStringExtra("text");
+        if ("com.example.livecap.TEST_FINAL".equals(intent.getAction())) {
+            CaptionService.injectFinal(c, text);
+            return;
+        }
         if (text != null && text.length() > 0) {
             try {
                 CaptionService.injectCaption(c, text);

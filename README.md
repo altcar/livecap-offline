@@ -1,4 +1,4 @@
-# LiveCap Offline v1.2.0
+# LiveCap Offline v1.3.0
 
 An installable Android app that shows live captions on screen and streams them to any device through Cloudflare Workers — no same-Wi-Fi requirement.
 
@@ -49,6 +49,13 @@ Google's app uses private/proprietary APIs and models. With only public Android 
 - hearing-aid amplification / private Samsung lockscreen widgets.
 
 The UI and the feasible functional surface are reproduced; the proprietary internals are not.
+
+## Tidy transcript (v1.3.0)
+
+- Growing/partial hypotheses are no longer appended as separate caption lines. The app merges overlapping prefixes into a single evolving utterance, then writes/pushes only the stable final line.
+- The home screen shows the **full accumulated transcript**, not just the last fragment.
+- The saved JSONL contains one final line per stable utterance; history filters out system/interrupted events.
+- The workers.dev viewer now uses the correct absolute SSE path and loads a de-duplicated transcript from `GET /r/<room>/transcript` before following new live events. Replay of old raw hypotheses was removed.
 
 ## Install
 

@@ -87,7 +87,8 @@ public class HistoryActivity extends Activity {
                 try {
                     JSONObject o = new JSONObject(lines.get(i));
                     String kind = o.optString("kind", "");
-                    if ("session_start".equals(kind) || "session_end".equals(kind)) continue;
+                    if ("session_start".equals(kind) || "session_end".equals(kind)
+                            || "interrupted".equals(kind) || "system".equals(kind)) continue;
                     sb.append(o.optString("text", "")).append('\n');
                 } catch (Throwable ignored) {}
             }

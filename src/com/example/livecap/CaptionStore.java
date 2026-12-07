@@ -99,6 +99,74 @@ public final class CaptionStore {
         } catch (Throwable ignored) {}
     }
 
+    /** Final caption lines of the active session, for restoring the on-screen transcript. */
+    public synchronized List<String> loadFinals() {
+        List<String> out = new ArrayList<String>();
+        String name = readFirstLine(new File(dir, "current.txt"));
+        if (name == null || name.length() == 0) return out;
+        File f = new File(dir, name);
+        BufferedReader r = null;
+        try {
+            r = new BufferedReader(new FileReader(f));
+            String line;
+            while ((line = r.readLine()) != null) {
+                try {
+                    JSONObject o = new JSONObject(line);
+                    String kind = o.optString("kind", "");
+                    if ("final".equals(kind) || "test".equals(kind)) {
+                        String text = o.optString("text", "");
+                        if (text.length() > 0) out.add(text);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (r != null) try { r.close(); } catch (Throwable ignored) {}
+        }
+        return out;
+    }
+
+    /** Replace the last final line with an extended version of the same utterance. */
+    public synchronized void reviseLastFinal(String text) {
+        String name = readFirstLine(new File(dir, "current.txt"));
+        if (name == null || name.length() == 0) return;
+        File f = new File(dir, name);
+        List<String> lines = new ArrayList<String>();
+        BufferedReader r = null;
+        try {
+            r = new BufferedReader(new FileReader(f));
+            String line;
+            while ((line = r.readLine()) != null) lines.add(line);
+        } catch (Throwable ignored) {
+        } finally {
+            if (r != null) try { r.close(); } catch (Throwable ignored) {}
+        }
+        for (int i = lines.size() - 1; i >= 0; i--) {
+            try {
+                JSONObject o = new JSONObject(lines.get(i));
+                if ("final".equals(o.optString("kind", ""))) {
+                    JSONObject n = new JSONObject();
+                    n.put("ts", iso.format(new Date()));
+                    n.put("kind", "final");
+                    n.put("text", text);
+                    n.put("final", true);
+                    lines.set(i, n.toString());
+                    break;
+                }
+            } catch (Throwable ignored) {}
+        }
+        FileOutputStream fos = null;
+        try {
+            fos = new FileOutputStream(f, false);
+            for (String line : lines) fos.write((line + "\n").getBytes("UTF-8"));
+            fos.flush();
+            fos.getFD().sync();
+        } catch (Throwable ignored) {
+        } finally {
+            if (fos != null) try { fos.close(); } catch (Throwable ignored) {}
+        }
+    }
+
     /** Last n JSON lines of the active session, used to catch up a freshly connected laptop. */
     public synchronized List<String> tail(int n) {
         ensureOpen();

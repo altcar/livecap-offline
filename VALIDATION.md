@@ -1,4 +1,4 @@
-# Validation report (v1.2.0)
+# Validation report (v1.3.0)
 
 Validated with a signed APK on an Android 15 (API 35) x86_64 emulator with KVM.
 
@@ -18,6 +18,9 @@ Validated with a signed APK on an Android 15 (API 35) x86_64 emulator with KVM.
 | en-GB, en-IN, zh-HK in language picker | Pass — all three visible; selecting en-GB persisted and showed on main screen |
 | Bilingual, punctuation, sound alert, keep-on, text-size, history settings | Pass — all visible in Settings |
 | Transcript history button | Pass — opens history screen |
+| Tidy merging of growing hypotheses | Pass — 6 injected hypotheses (`Is`, `Is that`, `Is that for for`, ...) produced 4 final lines; local JSONL and home screen both tidy |
+| Home screen shows full transcript | Pass — all accumulated final lines visible in the caption card |
+| Worker SSE path fix + tidy transcript | Pass — viewer HTML uses `/r/<room>/events`; `/r/<room>/transcript` returned 4 merged lines for a fresh room |
 
 Worker: `https://livecap-share.hheylau.workers.dev` (deployed on Cloudflare, KV binding `CAPTIONS`, secret `PUBLISH_TOKEN`, workers.dev subdomain enabled).
 

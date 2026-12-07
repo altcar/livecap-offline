@@ -30,6 +30,7 @@ import org.json.JSONObject;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -70,6 +71,8 @@ public class CaptionService extends Service {
     private String currentText = "";
     private String currentKind = "";
     private String currentLang = "";
+    private final List<String> transcript = new ArrayList<String>();
+    private String lastStoredFinal = "";
     private int languageTurn;
     private long lastSoundAt;
     private long lastPartialWrite;
@@ -81,6 +84,9 @@ public class CaptionService extends Service {
         super.onCreate();
         INSTANCE = this;
         store = CaptionStore.getInstance(this);
+        try {
+            for (String line : store.loadFinals()) transcript.add(stripPunctuation(line));
+        } catch (Throwable ignored) {}
         streamer = CaptionStreamer.getInstance(this);
         createChannel();
 
@@ -361,32 +367,80 @@ public class CaptionService extends Service {
         return s;
     }
 
-    private void commit(String text, boolean isFinal, String kind) {
-        text = cleanup(text);
-        String json;
-        if (Prefs.saveLocal(this)) {
-            json = store.append(text, isFinal, kind);
-        } else {
-            try {
-                json = new JSONObject()
-                        .put("ts", iso.format(new Date()))
-                        .put("kind", kind)
-                        .put("text", text)
-                        .put("final", isFinal)
-                        .toString();
-            } catch (Throwable t) {
-                json = null;
+    private String stripPunctuation(String s) {
+        if (s == null) return "";
+        return s.replaceAll("[.?!。？！…]+$", "").trim();
+    }
+
+    /** Merge a growing utterance into the transcript instead of stacking every hypothesis. */
+    private String mergeFinal(String text) {
+        String clean = text.replaceAll("\\s+", " ").trim();
+        if (clean.length() == 0) return "";
+        if (transcript.isEmpty()) {
+            transcript.add(clean);
+            return clean;
+        }
+        int idx = transcript.size() - 1;
+        String last = transcript.get(idx);
+        String a = last.toLowerCase(Locale.US);
+        String b = clean.toLowerCase(Locale.US);
+        if (b.startsWith(a)) {
+            transcript.set(idx, clean);
+            return clean;
+        }
+        if (a.startsWith(b)) return last;
+        int max = Math.min(a.length(), b.length());
+        for (int n = max; n > 0; n--) {
+            if (a.substring(a.length() - n).equals(b.substring(0, n))) {
+                String merged = last + clean.substring(n);
+                transcript.set(idx, merged);
+                return merged;
             }
         }
-        if (json == null) return;
-        currentText = text;
-        currentKind = kind;
-        CaptionRelay.getInstance(this).publish(this, json);
-        if (Prefs.lan(this)) streamer.broadcast(json);
-        if (isFinal) {
-            lastFinal = text;
-            Prefs.setLast(this, text);
+        transcript.add(clean);
+        return clean;
+    }
+
+    private void commit(String text, boolean isFinal, String kind) {
+        if (!isFinal) {
+            currentText = "… " + text;
+            currentKind = "partial";
+            sendStatus();
+            return;
         }
+
+        // Merge raw hypotheses first; adding punctuation too early breaks prefix matching.
+        int sizeBefore = transcript.size();
+        String merged = mergeFinal(text);
+        boolean revised = transcript.size() == sizeBefore;
+        String display = cleanup(merged);
+
+        String json = null;
+        if (revised && merged.equals(lastStoredFinal)) {
+            json = null;
+        } else if (Prefs.saveLocal(this)) {
+            if (revised) {
+                store.reviseLastFinal(display);
+            } else {
+                store.append(display, true, "final");
+            }
+        }
+        // Publish the raw merged text: the worker keeps its own tidy, de-duplicated transcript.
+        if (!revised || !merged.equals(lastStoredFinal)) {
+            try {
+                json = new JSONObject().put("ts", iso.format(new Date()))
+                        .put("kind", "final").put("text", merged).put("final", true).toString();
+            } catch (Throwable ignored) {}
+        }
+        lastStoredFinal = merged;
+        currentText = display;
+        currentKind = "final";
+        if (json != null) {
+            CaptionRelay.getInstance(this).publish(this, json);
+            if (Prefs.lan(this)) streamer.broadcast(json);
+        }
+        lastFinal = display;
+        Prefs.setLast(this, display);
         acquireWakeLock();
         sendStatus();
     }
@@ -470,10 +524,28 @@ public class CaptionService extends Service {
         i.putExtra("text", currentText);
         i.putExtra("kind", currentKind);
         i.putExtra("lang", currentLang);
+        StringBuilder sb = new StringBuilder();
+        for (String line : transcript) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(cleanup(line));
+        }
+        i.putExtra("transcript", sb.toString());
         i.putExtra("watchUrl", CaptionRelay.getInstance(this).watchUrl(this));
         i.putExtra("saveLocal", Prefs.saveLocal(this));
         i.putExtra("remote", Prefs.remote(this));
         sendBroadcast(i);
+    }
+
+    /** Validation hook: feed a final result through the real merge/save/relay path. */
+    public static void injectFinal(final Context c, final String text) {
+        final CaptionService s = INSTANCE;
+        if (s != null) {
+            s.handler.post(new Runnable() {
+                @Override public void run() { s.commit(text, true, "final"); }
+            });
+        } else {
+            injectCaption(c, text);
+        }
     }
 
     /** Force-stop, crash and task-removal safety net. */

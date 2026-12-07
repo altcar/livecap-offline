@@ -23,14 +23,16 @@ let seen=false;
 function add(text,final,ts){
   if(!seen){log.textContent='';seen=true;}
   const line=document.createElement('div');
-  if(!final) line.className='partial';
-  line.textContent=(final?'':'... ')+text;
+  line.textContent=text;
   log.appendChild(line);
   log.scrollTop=log.scrollHeight;
   if(final) time.textContent='Last update: '+new Date(ts).toLocaleString();
 }
-const es=new EventSource('events');
-es.onmessage=e=>{try{const o=JSON.parse(e.data);if(o.kind==='final'||o.kind==='test'||o.kind==='partial')add(o.text,!!o.final,o.ts);}catch(_){}};
+fetch('transcript').then(r=>r.json()).then(d=>{
+  if(d.text && d.text.length){log.textContent=d.text;seen=true;log.scrollTop=log.scrollHeight;}
+}).catch(()=>{});
+const es=new EventSource('/r/${room}/events');
+es.onmessage=e=>{try{const o=JSON.parse(e.data);if((o.kind==='final'||o.kind==='test')&&o.final)add(o.text,true,o.ts);}catch(_){}};
 </script></body></html>`;
 
 function json(data, status = 200) {
@@ -43,6 +45,27 @@ function json(data, status = 200) {
 async function roomKeys(env, prefix, limit) {
   const list = await env.CAPTIONS.list({ prefix, limit });
   return list.keys.map((k) => k.name).sort();
+}
+
+/* Keep a tidy, de-duplicated transcript alongside the raw event chain. */
+function mergeTranscript(current, next) {
+  const tidy = (s) => String(s || '').replace(/\s+/g, ' ').replace(/[.?!。？！…]+$/, '').trim();
+  const lines = current ? current.split('\n').filter(Boolean).map(tidy) : [];
+  const text = tidy(next);
+  if (!text) return current || '';
+  if (!lines.length) return text;
+  const last = lines[lines.length - 1];
+  const a = last.toLowerCase(), b = text.toLowerCase();
+  if (b.startsWith(a)) { lines[lines.length - 1] = text; return lines.join('\n'); }
+  if (a.startsWith(b)) return current;
+  for (let n = Math.min(a.length, b.length); n > 0; n--) {
+    if (a.slice(a.length - n) === b.slice(0, n)) {
+      lines[lines.length - 1] = last + text.slice(n);
+      return lines.join('\n');
+    }
+  }
+  lines.push(text);
+  return lines.join('\n');
 }
 
 /* Follow the linked list of events backwards from the head key. cacheTtl:0 keeps
@@ -114,8 +137,7 @@ async function handleRoom(request, env, url, room) {
         try {
           const head = await env.CAPTIONS.get(headKey);
           last = head ? JSON.parse(head).key : null;
-          const replay = await walk(env, last, null, 100);
-          for (const value of replay) controller.enqueue("data: " + value + "\n\n");
+          // The viewer loads the tidy transcript separately; only live events go here.
           controller.enqueue(": connected\n\n");
         } catch (e) {
           controller.enqueue(": replay unavailable\n\n");
@@ -142,6 +164,19 @@ async function handleRoom(request, env, url, room) {
         "connection": "keep-alive",
       },
     });
+  }
+
+  if (path.endsWith("/transcript")) {
+    const head = await env.CAPTIONS.get(prefix + "head");
+    const records = await walk(env, head ? JSON.parse(head).key : null, null, 500);
+    let tidy = "";
+    for (const record of records) {
+      try {
+        const e = JSON.parse(record);
+        if (e.final && (e.kind === "final" || e.kind === "test")) tidy = mergeTranscript(tidy, e.text);
+      } catch (_) {}
+    }
+    return json({ room: room, text: tidy });
   }
 
   if (path.endsWith("/latest")) {

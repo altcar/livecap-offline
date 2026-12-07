@@ -44,9 +44,11 @@ public class MainActivity extends Activity {
             recording = i.getBooleanExtra("recording", false);
             String s = i.getStringExtra("status");
             String t = i.getStringExtra("text");
+            String full = i.getStringExtra("transcript");
             String u = i.getStringExtra("watchUrl");
             if (s != null) status = s;
-            if (t != null && t.length() > 0) caption = t;
+            if (full != null) caption = full.length() > 0 ? full : "Tap the microphone and start speaking - captions appear here.";
+            else if (t != null && t.length() > 0) caption = t;
             if (u != null) watchUrl = u;
             refresh();
         }
