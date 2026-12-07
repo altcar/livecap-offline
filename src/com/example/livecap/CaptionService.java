@@ -1,0 +1,460 @@
+package com.example.livecap;
+
+import android.Manifest;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.Locale;
+
+/**
+ * Continuous, on-device caption recorder.
+ *
+ * SpeechRecognizer is restarted after every utterance (Android's built-in recognizer is
+ * single-shot). Each result is committed synchronously to disk before it is streamed, so
+ * a force-stop, crash or reboot cannot lose already-spoken captions.
+ */
+public class CaptionService extends Service {
+    private static final String TAG = "LiveCap";
+    private static final String CHANNEL = "livecap_caption";
+    private static final int NOTIFICATION_ID = 1;
+
+    public static final String ACTION_START = "com.example.livecap.START";
+    public static final String ACTION_STOP = "com.example.livecap.STOP";
+    public static final String ACTION_TOGGLE = "com.example.livecap.TOGGLE";
+    public static final String ACTION_EXIT = "com.example.livecap.EXIT";
+    public static final String ACTION_STATUS = "com.example.livecap.STATUS";
+
+    public static CaptionService INSTANCE;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Object restartToken = new Object();
+
+    private SpeechRecognizer recognizer;
+    private MediaSession mediaSession;
+    private PowerManager.WakeLock wakeLock;
+    private CaptionStore store;
+    private CaptionStreamer streamer;
+
+    private volatile boolean recording;
+    private volatile boolean listening;
+    private volatile boolean gateActive;
+    private Thread gateThread;
+    private String status = "Idle";
+    private String lastFinal = "";
+    private long lastPartialWrite;
+    private int backoff = 400;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        INSTANCE = this;
+        store = CaptionStore.getInstance(this);
+        streamer = CaptionStreamer.getInstance(this);
+        createChannel();
+
+        mediaSession = new MediaSession(this, "LiveCap");
+        mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
+                | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        mediaSession.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() { startRecording(); }
+            @Override public void onPause() { stopRecording(); }
+            @Override public void onStop() { exit(); }
+            @Override public void onSkipToNext() { startRecording(); }
+            @Override public void onSkipToPrevious() { stopRecording(); }
+        });
+        mediaSession.setActive(true);
+
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "livecap:caption");
+        wakeLock.setReferenceCounted(false);
+
+        startForeground(NOTIFICATION_ID, buildNotification());
+        updatePlaybackState();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null) {
+            String action = intent.getAction();
+            if (ACTION_START.equals(action)) startRecording();
+            else if (ACTION_STOP.equals(action)) stopRecording();
+            else if (ACTION_TOGGLE.equals(action)) {
+                if (recording) stopRecording(); else startRecording();
+            } else if (ACTION_EXIT.equals(action)) {
+                exit();
+                return START_NOT_STICKY;
+            }
+        }
+        startForeground(NOTIFICATION_ID, buildNotification());
+        return START_STICKY;
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) { return null; }
+
+    private void createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            NotificationChannel ch = new NotificationChannel(CHANNEL,
+                    getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription(getString(R.string.channel_desc));
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            ch.enableVibration(false);
+            ch.setSound(null, null);
+            nm.createNotificationChannel(ch);
+        }
+    }
+
+    private Notification buildNotification() {
+        Intent open = new Intent(this, MainActivity.class);
+        PendingIntent openPi = PendingIntent.getActivity(this, 0, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        Notification.Builder b = new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle(getString(R.string.app_name))
+                .setContentText(recording ? ("Live: " + status) : "Paused - press play to record")
+                .setContentIntent(openPi)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(Notification.CATEGORY_TRANSPORT);
+
+        int toggleIcon = recording ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play;
+        PendingIntent togglePi = PendingIntent.getService(this, 2,
+                new Intent(this, CaptionService.class).setAction(ACTION_TOGGLE),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent exitPi = PendingIntent.getService(this, 3,
+                new Intent(this, CaptionService.class).setAction(ACTION_EXIT),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        b.addAction(toggleIcon, recording ? "Stop recording" : "Start recording", togglePi);
+        b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Exit", exitPi);
+        b.setStyle(new Notification.MediaStyle()
+                .setMediaSession(mediaSession.getSessionToken())
+                .setShowActionsInCompactView(0));
+        return b.build();
+    }
+
+    private void updatePlaybackState() {
+        if (mediaSession == null) return;
+        int state = recording ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED;
+        mediaSession.setPlaybackState(new PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
+                        | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SKIP_TO_NEXT
+                        | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+                .setState(state, 0, 1f).build());
+    }
+
+    private void updateNotification() {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        nm.notify(NOTIFICATION_ID, buildNotification());
+        updatePlaybackState();
+        CaptionWidget.refresh(this);
+        sendStatus();
+    }
+
+    public boolean isRecording() { return recording; }
+
+    private void acquireWakeLock() {
+        long timeout = Prefs.batterySaver(this) ? 2 * 60 * 1000L : 10 * 60 * 1000L;
+        wakeLock.acquire(timeout);
+    }
+
+    public void startRecording() {
+        if (recording) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            status = "Microphone permission needed - open the app";
+            updateNotification();
+            return;
+        }
+        recording = true;
+        Prefs.setRunning(this, true);
+        status = "Starting...";
+        store.ensureOpen();
+        acquireWakeLock();
+        if (Prefs.stream(this)) streamer.start();
+        if (recognizer == null) {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer.setRecognitionListener(listener);
+        }
+        updateNotification();
+        if (Prefs.batterySaver(this)) startGate();
+        else handler.postDelayed(new Runnable() { public void run() { startListening(); } }, 150);
+    }
+
+    public void stopRecording() {
+        if (!recording && recognizer == null && !gateActive) return;
+        recording = false;
+        gateActive = false;
+        handler.removeCallbacksAndMessages(restartToken);
+        if (gateThread != null) gateThread.interrupt();
+        if (recognizer != null) {
+            try { recognizer.stopListening(); } catch (Throwable ignored) {}
+            try { recognizer.destroy(); } catch (Throwable ignored) {}
+            recognizer = null;
+        }
+        listening = false;
+        if (wakeLock.isHeld()) wakeLock.release();
+        store.endSession("Recording stopped");
+        Prefs.setRunning(this, false);
+        status = "Stopped";
+        updateNotification();
+    }
+
+    public void exit() {
+        stopRecording();
+        streamer.stop();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        stopSelf();
+    }
+
+    private void startListening() {
+        if (!recording || listening) return;
+        if (recognizer == null) {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer.setRecognitionListener(listener);
+        }
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.lang(this));
+        i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, Prefs.offline(this));
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !Prefs.batterySaver(this));
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900);
+        try {
+            listening = true;
+            recognizer.startListening(i);
+            status = Prefs.batterySaver(this) ? "Listening (voice-gated)" : "Listening...";
+        } catch (Throwable t) {
+            listening = false;
+            status = "Recognizer error: " + t.getMessage();
+            scheduleRestart(1000);
+        }
+        updateNotification();
+    }
+
+    private void scheduleRestart(long delay) {
+        handler.removeCallbacksAndMessages(restartToken);
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!recording) return;
+                if (Prefs.batterySaver(getApplicationContext())) startGate();
+                else startListening();
+            }
+        }, restartToken, delay);
+    }
+
+    /**
+     * Battery saver: keep the microphone in a cheap energy detector between utterances
+     * and only start the (heavier) speech recognizer when sound is actually present.
+     */
+    private void startGate() {
+        if (!recording || gateActive) return;
+        gateActive = true;
+        gateThread = new Thread(new Runnable() {
+            @Override public void run() {
+                AudioRecord ar = null;
+                try {
+                    int rate = 16000;
+                    int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT);
+                    if (min <= 0) min = 2048;
+                    ar = new AudioRecord(MediaRecorder.AudioSource.MIC, rate,
+                            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min * 2);
+                    ar.startRecording();
+                    short[] buf = new short[Math.max(256, min / 2)];
+                    long deadline = System.currentTimeMillis() + 60000;
+                    while (gateActive && recording) {
+                        int n = ar.read(buf, 0, buf.length);
+                        if (n <= 0) continue;
+                        double sum = 0;
+                        for (int i = 0; i < n; i++) sum += (double) buf[i] * buf[i];
+                        double rms = Math.sqrt(sum / n);
+                        if (rms > 250 || System.currentTimeMillis() > deadline) break;
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "voice gate failed: " + t);
+                } finally {
+                    if (ar != null) {
+                        try { ar.stop(); } catch (Throwable ignored) {}
+                        try { ar.release(); } catch (Throwable ignored) {}
+                    }
+                }
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (recording) {
+                            gateActive = false;
+                            startListening();
+                        }
+                    }
+                });
+            }
+        }, "livecap-gate");
+        gateThread.start();
+    }
+
+    private String errorText(int code) {
+        switch (code) {
+            case SpeechRecognizer.ERROR_AUDIO: return "Microphone/audio error";
+            case SpeechRecognizer.ERROR_NETWORK: return "Network error (switch offline mode on)";
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: return "Network timeout (switch offline mode on)";
+            case SpeechRecognizer.ERROR_SERVER: return "Speech server error";
+            case SpeechRecognizer.ERROR_CLIENT: return "Speech client error";
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "No speech detected";
+            case SpeechRecognizer.ERROR_NO_MATCH: return "No speech matched";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "Recognizer busy";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "Microphone permission needed";
+            case SpeechRecognizer.ERROR_TOO_MANY_REQUESTS: return "Too many recognition requests";
+            case SpeechRecognizer.ERROR_SERVER_DISCONNECTED: return "Speech service disconnected";
+            case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED: return "Language not supported";
+            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE: return "Offline language pack missing";
+            default: return "Recognizer error " + code;
+        }
+    }
+
+    private void commit(String text, boolean isFinal, String kind) {
+        String json = store.append(text, isFinal, kind);
+        if (json == null) return;
+        streamer.broadcast(json);
+        if (isFinal) {
+            lastFinal = text;
+            Prefs.setLast(this, text);
+        }
+        acquireWakeLock();
+    }
+
+    private final RecognitionListener listener = new RecognitionListener() {
+        @Override public void onReadyForSpeech(Bundle params) {
+            status = "Listening...";
+            updateNotification();
+        }
+        @Override public void onBeginningOfSpeech() {}
+        @Override public void onRmsChanged(float rmsdB) {}
+        @Override public void onBufferReceived(byte[] buffer) {}
+        @Override public void onEndOfSpeech() {
+            listening = false;
+            scheduleRestart(150);
+        }
+        @Override public void onError(int code) {
+            listening = false;
+            backoff = Math.min(backoff * 2, 10000);
+            if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                status = "No speech - retrying";
+                scheduleRestart(200);
+            } else if (code == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                status = "Microphone permission needed";
+                stopRecording();
+                return;
+            } else if (code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+                    || code == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) {
+                status = "Offline language pack missing for " + Prefs.lang(CaptionService.this)
+                        + " - install it, then restart recording";
+                updateNotification();
+                return;
+            } else {
+                status = errorText(code) + " - retrying in " + (backoff / 1000) + "s";
+                scheduleRestart(backoff);
+            }
+            updateNotification();
+        }
+        @Override public void onResults(Bundle results) {
+            listening = false;
+            backoff = 400;
+            ArrayList<String> a = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            String text = (a != null && !a.isEmpty()) ? a.get(0) : "";
+            if (text.length() > 0 && !text.equals(lastFinal)) commit(text, true, "final");
+            scheduleRestart(120);
+        }
+        @Override public void onPartialResults(Bundle partialResults) {
+            if (Prefs.batterySaver(getApplicationContext())) return;
+            ArrayList<String> a = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            String text = (a != null && !a.isEmpty()) ? a.get(0) : "";
+            if (text.length() == 0) return;
+            long now = System.currentTimeMillis();
+            if (now - lastPartialWrite > 700) {
+                lastPartialWrite = now;
+                commit(text, false, "partial");
+            }
+        }
+        @Override public void onEvent(int eventType, Bundle params) {}
+    };
+
+    private void sendStatus() {
+        Intent i = new Intent(ACTION_STATUS).setPackage(getPackageName());
+        i.putExtra("recording", recording);
+        i.putExtra("status", status);
+        i.putExtra("last", Prefs.last(this));
+        i.putExtra("ip", Util.localIp(this));
+        i.putExtra("offline", Prefs.offline(this));
+        i.putExtra("battery", Prefs.batterySaver(this));
+        i.putExtra("stream", Prefs.stream(this));
+        i.putExtra("clients", streamer.clientCount());
+        sendBroadcast(i);
+    }
+
+    /** Force-stop, crash and task-removal safety net. */
+    public static void emergencyFlush(Context c) {
+        try {
+            CaptionStore.getInstance(c).emergencyFlush("Interrupted (force stop, crash or task removed)");
+            Prefs.setRunning(c, false);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Validation hook: feeds a line through the exact same save + stream pipeline. */
+    public static void injectCaption(Context c, String text) {
+        CaptionStore st = CaptionStore.getInstance(c);
+        String json = st.append(text, true, "test");
+        CaptionStreamer cs = CaptionStreamer.getInstance(c);
+        cs.start();
+        Log.d(TAG, "inject " + text + " clients=" + cs.clientCount() + " json=" + json);
+        if (json != null) cs.broadcast(json);
+        Prefs.setLast(c, text);
+    }
+
+    @Override
+    public void onDestroy() {
+        INSTANCE = null;
+        recording = false;
+        gateActive = false;
+        handler.removeCallbacksAndMessages(null);
+        emergencyFlush(getApplicationContext());
+        if (recognizer != null) { try { recognizer.destroy(); } catch (Throwable ignored) {} }
+        if (wakeLock.isHeld()) wakeLock.release();
+        streamer.stop();
+        if (mediaSession != null) mediaSession.release();
+        CaptionWidget.refresh(this);
+        super.onDestroy();
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        emergencyFlush(getApplicationContext());
+        super.onTaskRemoved(rootIntent);
+    }
+}

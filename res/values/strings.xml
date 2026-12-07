@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LiveCap Offline</string>
+    <string name="channel_name">Live caption (lockscreen controls)</string>
+    <string name="channel_desc">Shows the play/pause recording control on the lockscreen and in the notification shade.</string>
+    <string name="widget_label">LiveCap record</string>
+    <string name="widget_idle">Tap to record</string>
+    <string name="widget_on">Recording - tap to stop</string>
+</resources>
