@@ -1,4 +1,4 @@
-# LiveCap Offline v1.1.0
+# LiveCap Offline v1.2.0
 
 An installable Android app that shows live captions on screen and streams them to any device through Cloudflare Workers — no same-Wi-Fi requirement.
 
@@ -28,6 +28,27 @@ An installable Android app that shows live captions on screen and streams them t
 - Use any room name by changing `/r/live` to `/r/<room>` in both the app and the URL.
 
 The publish token is a public demo token (`livecap-2026-public`) stored as a Worker secret. Change it in both the Worker and Settings for privacy.
+
+## Live Transcribe-style features (v1.2.0)
+
+- Languages include **English (UK), English (India) and Cantonese (Hong Kong)**, plus the earlier set. Default primary is en-GB, second language defaults to en-IN.
+- **Bilingual mode** alternates recognition between the two selected languages.
+- **Capitalise and add punctuation** to captions.
+- **Sound-detected alert** from the recognizer's loudness signal.
+- **Keep screen on** while captions are displayed.
+- **Caption text size** setting.
+- **Transcript history** with per-session list, copy and share.
+- Auto-start, offline-only, battery saver, battery-optimisation exemption, local-save toggle and workers.dev sharing are all in Settings.
+
+### What cannot be copied from Google's Live Transcribe
+
+Google's app uses private/proprietary APIs and models. With only public Android APIs this app cannot reproduce:
+- speaker diarisation / "Speaker 1, Speaker 2" labels,
+- semantic sound classification (applause, doorbell, dog bark etc.) — only a loudness-based "sound detected" alert is possible,
+- Google's specific on-device transcription model quality,
+- hearing-aid amplification / private Samsung lockscreen widgets.
+
+The UI and the feasible functional surface are reproduced; the proprietary internals are not.
 
 ## Install
 

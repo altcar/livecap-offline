@@ -1,4 +1,4 @@
-# Validation report (v1.1.0)
+# Validation report (v1.2.0)
 
 Validated with a signed APK on an Android 15 (API 35) x86_64 emulator with KVM.
 
@@ -15,6 +15,9 @@ Validated with a signed APK on an Android 15 (API 35) x86_64 emulator with KVM.
 | MediaStyle lockscreen controls | Pass (v1.0) — pause/play flipped PlaybackState |
 | Crash / force-stop safe local JSONL | Pass (v1.0) — survived force-stop and controlled crash, recovered on restart |
 | Settings contain worker URL, room, token, local-save toggle | Pass — all fields visible in Settings |
+| en-GB, en-IN, zh-HK in language picker | Pass — all three visible; selecting en-GB persisted and showed on main screen |
+| Bilingual, punctuation, sound alert, keep-on, text-size, history settings | Pass — all visible in Settings |
+| Transcript history button | Pass — opens history screen |
 
 Worker: `https://livecap-share.hheylau.workers.dev` (deployed on Cloudflare, KV binding `CAPTIONS`, secret `PUBLISH_TOKEN`, workers.dev subdomain enabled).
 

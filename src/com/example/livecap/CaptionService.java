@@ -69,6 +69,9 @@ public class CaptionService extends Service {
     private String lastFinal = "";
     private String currentText = "";
     private String currentKind = "";
+    private String currentLang = "";
+    private int languageTurn;
+    private long lastSoundAt;
     private long lastPartialWrite;
     private int backoff = 400;
     private final SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSZ", Locale.US);
@@ -245,9 +248,11 @@ public class CaptionService extends Service {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(listener);
         }
+        currentLang = Prefs.dual(this) && languageTurn % 2 == 1
+                ? Prefs.lang2(this) : Prefs.lang(this);
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.lang(this));
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentLang);
         i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, Prefs.offline(this));
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !Prefs.batterySaver(this));
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
@@ -345,7 +350,19 @@ public class CaptionService extends Service {
         }
     }
 
+    private String cleanup(String text) {
+        if (!Prefs.punctuate(this) || text == null) return text;
+        String s = text.trim();
+        if (s.length() == 0) return text;
+        s = Character.toUpperCase(s.charAt(0)) + s.substring(1);
+        char last = s.charAt(s.length() - 1);
+        if (last != '.' && last != '?' && last != '!'
+                && last != '。' && last != '？' && last != '！' && last != '…') s = s + ".";
+        return s;
+    }
+
     private void commit(String text, boolean isFinal, String kind) {
+        text = cleanup(text);
         String json;
         if (Prefs.saveLocal(this)) {
             json = store.append(text, isFinal, kind);
@@ -380,7 +397,16 @@ public class CaptionService extends Service {
             updateNotification();
         }
         @Override public void onBeginningOfSpeech() {}
-        @Override public void onRmsChanged(float rmsdB) {}
+        @Override public void onRmsChanged(float rmsdB) {
+            if (Prefs.soundAlert(CaptionService.this) && rmsdB > 12) {
+                long now = System.currentTimeMillis();
+                if (now - lastSoundAt > 8000) {
+                    lastSoundAt = now;
+                    status = "Sound detected";
+                    sendStatus();
+                }
+            }
+        }
         @Override public void onBufferReceived(byte[] buffer) {}
         @Override public void onEndOfSpeech() {
             listening = false;
@@ -414,6 +440,7 @@ public class CaptionService extends Service {
             ArrayList<String> a = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
             String text = (a != null && !a.isEmpty()) ? a.get(0) : "";
             if (text.length() > 0 && !text.equals(lastFinal)) commit(text, true, "final");
+            if (Prefs.dual(CaptionService.this)) languageTurn++;
             scheduleRestart(120);
         }
         @Override public void onPartialResults(Bundle partialResults) {
@@ -442,6 +469,7 @@ public class CaptionService extends Service {
         i.putExtra("clients", streamer.clientCount());
         i.putExtra("text", currentText);
         i.putExtra("kind", currentKind);
+        i.putExtra("lang", currentLang);
         i.putExtra("watchUrl", CaptionRelay.getInstance(this).watchUrl(this));
         i.putExtra("saveLocal", Prefs.saveLocal(this));
         i.putExtra("remote", Prefs.remote(this));

@@ -185,6 +185,15 @@ public class MainActivity extends Activity {
         });
         root.addView(open, topMargin(dp(10)));
 
+        Button history = bigButton("Transcript history", Color.parseColor("#182238"));
+        history.setTextColor(Color.parseColor("#9FD4FF"));
+        history.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, HistoryActivity.class));
+            }
+        });
+        root.addView(history, topMargin(dp(10)));
+
         metaView = new TextView(this);
         metaView.setTextSize(12);
         metaView.setTextColor(Color.parseColor("#6D84A6"));
@@ -209,9 +218,13 @@ public class MainActivity extends Activity {
         statusView.setText(status);
         statusDot.setBackground(dot(recording ? Color.parseColor("#3DDC84") : Color.parseColor("#FF5470")));
         captionView.setText(caption);
+        captionView.setTextSize(Prefs.textSize(this));
+        captionView.setKeepScreenOn(Prefs.keepOn(this));
         recordButton.setText(recording ? "Stop recording" : "Start recording");
         recordButton.setBackgroundColor(recording ? Color.parseColor("#2D8CFF") : Color.parseColor("#1D8F5A"));
-        metaView.setText("Stream: " + (Prefs.remote(this) ? "workers.dev / " + Prefs.room(this) : "off")
+        metaView.setText("Language: " + Prefs.lang(this)
+                + (Prefs.dual(this) ? " / " + Prefs.lang2(this) : "")
+                + "\nStream: " + (Prefs.remote(this) ? "workers.dev / " + Prefs.room(this) : "off")
                 + "\nLocal save: " + (Prefs.saveLocal(this) ? "on" : "off")
                 + "\n" + watchUrl);
     }

@@ -20,6 +20,12 @@ public final class Prefs {
     private static final String TOKEN = "token";
     private static final String LAN = "lan";
     private static final String AUTOSTART_LAUNCH = "autostart_launch";
+    private static final String LANG2 = "lang2";
+    private static final String DUAL = "dual";
+    private static final String PUNCT = "punct";
+    private static final String TEXT_SIZE = "text_size";
+    private static final String KEEP_ON = "keep_on";
+    private static final String SOUND_ALERT = "sound_alert";
 
     private Prefs() {}
 
@@ -28,7 +34,7 @@ public final class Prefs {
     }
 
     public static String lang(Context c) {
-        return p(c).getString(LANG, "en-US");
+        return p(c).getString(LANG, "en-GB");
     }
 
     public static void setLang(Context c, String tag) {
@@ -105,4 +111,22 @@ public final class Prefs {
 
     public static boolean autoStartLaunch(Context c) { return p(c).getBoolean(AUTOSTART_LAUNCH, true); }
     public static void setAutoStartLaunch(Context c, boolean v) { p(c).edit().putBoolean(AUTOSTART_LAUNCH, v).apply(); }
+
+    public static String lang2(Context c) { return p(c).getString(LANG2, "en-IN"); }
+    public static void setLang2(Context c, String tag) { p(c).edit().putString(LANG2, tag).apply(); }
+
+    public static boolean dual(Context c) { return p(c).getBoolean(DUAL, false); }
+    public static void setDual(Context c, boolean v) { p(c).edit().putBoolean(DUAL, v).apply(); }
+
+    public static boolean punctuate(Context c) { return p(c).getBoolean(PUNCT, true); }
+    public static void setPunctuate(Context c, boolean v) { p(c).edit().putBoolean(PUNCT, v).apply(); }
+
+    public static int textSize(Context c) { return p(c).getInt(TEXT_SIZE, 27); }
+    public static void setTextSize(Context c, int v) { p(c).edit().putInt(TEXT_SIZE, v).apply(); }
+
+    public static boolean keepOn(Context c) { return p(c).getBoolean(KEEP_ON, true); }
+    public static void setKeepOn(Context c, boolean v) { p(c).edit().putBoolean(KEEP_ON, v).apply(); }
+
+    public static boolean soundAlert(Context c) { return p(c).getBoolean(SOUND_ALERT, true); }
+    public static void setSoundAlert(Context c, boolean v) { p(c).edit().putBoolean(SOUND_ALERT, v).apply(); }
 }

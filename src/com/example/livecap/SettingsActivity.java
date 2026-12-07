@@ -24,18 +24,10 @@ import android.widget.Toast;
 
 /** All configuration lives here; the main screen stays caption-first. */
 public class SettingsActivity extends Activity {
-    private static final String[] LANG_LABELS = {
-            "English (US)", "English (UK)", "Deutsch", "Français", "Español",
-            "Português (BR)", "Italiano", "日本語", "한국어", "中文 (简体)"
-    };
-    private static final String[] LANG_TAGS = {
-            "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "pt-BR",
-            "it-IT", "ja-JP", "ko-KR", "zh-CN"
-    };
-
-    private Spinner language;
-    private CheckBox offline, battery, autoLaunch, autoBoot, remote, lan, saveLocal;
-    private EditText workerUrl, room, token;
+    private Spinner language, language2;
+    private CheckBox offline, battery, autoLaunch, autoBoot, remote, lan, saveLocal,
+            dual, punctuate, keepOn, soundAlert;
+    private EditText workerUrl, room, token, textSizeField;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -66,21 +58,40 @@ public class SettingsActivity extends Activity {
 
         section(root, "SPEECH (ANDROID BUILT-IN, OFFLINE)");
         LinearLayout speech = card();
-        language = new Spinner(this);
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
-                android.R.layout.simple_spinner_item, LANG_LABELS);
+                android.R.layout.simple_spinner_item, Languages.LABELS);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        language = new Spinner(this);
         language.setAdapter(adapter);
-        String lang = Prefs.lang(this);
-        for (int i = 0; i < LANG_TAGS.length; i++) {
-            if (LANG_TAGS[i].equals(lang)) { language.setSelection(i); break; }
-        }
-        speech.addView(label("Recognition language"));
+        language.setSelection(Languages.indexOf(Prefs.lang(this)));
+        speech.addView(label("Primary language"));
         speech.addView(language, fullWidth());
+
+        Spinner language2Spinner = new Spinner(this);
+        language2Spinner.setAdapter(adapter);
+        language2Spinner.setSelection(Languages.indexOf(Prefs.lang2(this)));
+        language2 = language2Spinner;
+        speech.addView(label("Second language (for bilingual mode)"));
+        speech.addView(language2Spinner, fullWidth());
+
         offline = check(speech, "Offline only - never send audio to the cloud", Prefs.offline(this));
+        dual = check(speech, "Bilingual mode - alternate between both languages", Prefs.dual(this));
+        punctuate = check(speech, "Capitalise and add punctuation", Prefs.punctuate(this));
+        soundAlert = check(speech, "Sound detected alert on loud noises", Prefs.soundAlert(this));
+        keepOn = check(speech, "Keep screen on while captions are shown", Prefs.keepOn(this));
         battery = check(speech, "Battery saver - voice-gated listening", Prefs.batterySaver(this));
         autoLaunch = check(speech, "Start recording when app opens", Prefs.autoStartLaunch(this));
         autoBoot = check(speech, "Start recording after reboot", Prefs.autoStart(this));
+
+        EditText size = new EditText(this);
+        size.setText(String.valueOf(Prefs.textSize(this)));
+        size.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        size.setTextColor(Color.WHITE);
+        size.setBackgroundColor(Color.parseColor("#182238"));
+        size.setPadding(dp(12), dp(10), dp(12), dp(10));
+        textSizeField = size;
+        speech.addView(label("Caption text size (sp)"), topMargin(dp(10)));
+        speech.addView(size, fullWidth());
         root.addView(speech, fullWidth());
 
         section(root, "SHARE CAPTIONS - WORKERS.DEV");
@@ -116,6 +127,15 @@ public class SettingsActivity extends Activity {
             @Override public void onClick(View v) { requestBatteryExemption(); }
         });
         storage.addView(batteryBtn, topMargin(dp(12)));
+        Button historyBtn = bigButton("Transcript history / copy / share", Color.parseColor("#182238"));
+        historyBtn.setTextColor(Color.parseColor("#9FD4FF"));
+        historyBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                save();
+                startActivity(new Intent(SettingsActivity.this, HistoryActivity.class));
+            }
+        });
+        storage.addView(historyBtn, topMargin(dp(10)));
         root.addView(storage, fullWidth());
 
         Button test = bigButton("Send test caption", Color.parseColor("#2D8CFF"));
@@ -143,7 +163,14 @@ public class SettingsActivity extends Activity {
     }
 
     private void save() {
-        Prefs.setLang(this, LANG_TAGS[language.getSelectedItemPosition()]);
+        Prefs.setLang(this, Languages.tag(language.getSelectedItemPosition()));
+        Prefs.setLang2(this, Languages.tag(language2.getSelectedItemPosition()));
+        Prefs.setDual(this, dual.isChecked());
+        Prefs.setPunctuate(this, punctuate.isChecked());
+        Prefs.setSoundAlert(this, soundAlert.isChecked());
+        Prefs.setKeepOn(this, keepOn.isChecked());
+        try { Prefs.setTextSize(this, Integer.parseInt(textSizeField.getText().toString())); }
+        catch (Throwable ignored) {}
         Prefs.setOffline(this, offline.isChecked());
         Prefs.setBatterySaver(this, battery.isChecked());
         Prefs.setAutoStartLaunch(this, autoLaunch.isChecked());
