@@ -1,4 +1,4 @@
-# Validation report (v2.0.0)
+# Validation report (v3.0.0)
 
 Validated with a signed APK on an Android 15 (API 35) x86_64 emulator with KVM.
 
@@ -25,6 +25,10 @@ Validated with a signed APK on an Android 15 (API 35) x86_64 emulator with KVM.
 | One-tap online mode + speech settings buttons | Added to home screen; Settings fallback toggle added |
 | Cloud Whisper engine | Worker `/asr` endpoint deployed with AI binding; app captured 10 s PCM, uploaded WAV, got `HTTP 200` and a text reply (empty because emulator has no speech input) |
 | Cloud engine setting | "Cloud Whisper" checkbox added to Settings, default on |
+| Real-speech ASR accuracy | Synthesized English speech uploaded to `/r/htmltest/asr`; Whisper returned the exact sentence |
+| Viewer HTML functional test (not just 200) | Opened `/r/htmltest` in a browser, published the recognized caption, and confirmed `document.getElementById('log').innerText` contained the sentence via SSE |
+| Offline engine build | sherpa-onnx 2.0.3 AAR native libs (arm64-v8a, x86_64), Java/Kotlin classes and SenseVoice model downloader all packaged; APK builds and signs |
+| Offline runtime | Blocked: the Android 15 emulator OOM-died while loading the 237 MB model; needs a real arm64 phone for full verification |
 
 Worker: `https://livecap-share.hheylau.workers.dev` (deployed on Cloudflare, KV binding `CAPTIONS`, secret `PUBLISH_TOKEN`, workers.dev subdomain enabled).
 

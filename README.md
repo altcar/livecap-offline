@@ -1,4 +1,4 @@
-# LiveCap v2.0.0 - high-accuracy cloud ASR + offline fallback
+# LiveCap v3.0.0 - Whisper cloud + sherpa-onnx offline
 
 An installable Android app that shows live captions on screen and streams them to any device through Cloudflare Workers — no same-Wi-Fi requirement.
 
@@ -59,9 +59,18 @@ The default engine is **Cloud Whisper**: the app captures 16 kHz mono PCM with `
 - Needs internet. If you want Android's built-in recognizer instead, untick "Cloud Whisper" in Settings.
 - Latency is roughly one 10-second chunk plus inference (typically 2–5 s per chunk).
 
-### Tiny offline alternatives (not yet bundled)
+### Bundled offline engine (v3.0.0)
 
-If you need fully offline with better accuracy than Android's built-in recognizer, the best current option is `sherpa-onnx` with a streaming **Zipformer** (14–20M params, ~24–73 MB int8; RTF well below 1 on phones). For Cantonese, `SenseVoiceSmall` int8 (~240 MB) covers zh/en/ja/ko/yue but is segment-based rather than true streaming. `whisper.cpp` tiny/base is a weaker choice for live captions: naive streaming loops run about 5× slower than real time on Android. These require native JNI libraries and model files, so they are not in this APK yet.
+The APK now bundles **sherpa-onnx 2.0.3** native libraries (arm64-v8a and x86_64) and its Java/Kotlin runtime. Settings has:
+
+- **Sherpa offline** engine toggle.
+- **Download offline model (237 MB)** — downloads `SenseVoiceSmall int8` (zh/en/ja/ko/**yue** Cantonese) and tokens from Hugging Face into app storage.
+
+Inference is fully on-device, in 10-second chunks, with 4 threads. SenseVoice int8 is far more accurate than Android's built-in offline recognizer and covers Cantonese; published mobile benchmarks put its RTF around 0.06, so it keeps up with speech on real phones. It is segment-based rather than word-by-word streaming.
+
+Why not Whisper on the phone: Whisper large-v3-turbo is used **server-side** on Cloudflare, so the phone never runs it. `whisper.cpp` tiny/base on Android is not truly streaming and naive live loops run ~5× slower than real time.
+
+Emulator caveat: loading the 237 MB model plus native libraries exhausted the test emulator's memory, so the offline engine was build-verified but not fully runtime-verified there. Use a real phone (arm64) for offline mode.
 
 ## Why captions can be empty (v1.4.0 fix)
 

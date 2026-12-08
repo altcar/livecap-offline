@@ -21,6 +21,14 @@ public class TestReceiver extends BroadcastReceiver {
             return;
         }
         String text = intent.getStringExtra("text");
+        if ("com.example.livecap.TEST_SHERPA".equals(intent.getAction())) {
+            Prefs.setSherpaEngine(c, true);
+            Prefs.setCloudEngine(c, false);
+            Intent ui = new Intent(c, MainActivity.class);
+            ui.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(ui);
+            return;
+        }
         if ("com.example.livecap.TEST_FINAL".equals(intent.getAction())) {
             CaptionService.injectFinal(c, text);
             return;

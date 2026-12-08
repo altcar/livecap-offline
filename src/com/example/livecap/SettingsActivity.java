@@ -26,7 +26,7 @@ import android.widget.Toast;
 public class SettingsActivity extends Activity {
     private Spinner language, language2;
     private CheckBox offline, battery, autoLaunch, autoBoot, remote, lan, saveLocal,
-            dual, punctuate, keepOn, soundAlert, fallback, cloud;
+            dual, punctuate, keepOn, soundAlert, fallback, cloud, sherpa;
     private EditText workerUrl, room, token, textSizeField;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -74,6 +74,7 @@ public class SettingsActivity extends Activity {
         speech.addView(label("Second language (for bilingual mode)"));
         speech.addView(language2Spinner, fullWidth());
 
+        sherpa = check(speech, "Sherpa offline - on-device SenseVoice (Cantonese, 237 MB model)", Prefs.sherpaEngine(this));
         cloud = check(speech, "Cloud Whisper - high accuracy via workers.dev (needs internet)", Prefs.cloudEngine(this));
         offline = check(speech, "Offline only - never send audio to the cloud", Prefs.offline(this));
         fallback = check(speech, "If offline pack is missing, try other languages then network", Prefs.fallback(this));
@@ -94,6 +95,16 @@ public class SettingsActivity extends Activity {
         textSizeField = size;
         speech.addView(label("Caption text size (sp)"), topMargin(dp(10)));
         speech.addView(size, fullWidth());
+        Button downloadModel = bigButton("Download offline model (237 MB)", Color.parseColor("#182238"));
+        downloadModel.setTextColor(Color.parseColor("#9FD4FF"));
+        downloadModel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                save();
+                SherpaOfflineAsr.download(SettingsActivity.this);
+                Toast.makeText(SettingsActivity.this, "Downloading offline model in background", Toast.LENGTH_LONG).show();
+            }
+        });
+        speech.addView(downloadModel, topMargin(dp(12)));
         root.addView(speech, fullWidth());
 
         section(root, "SHARE CAPTIONS - WORKERS.DEV");
@@ -165,6 +176,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void save() {
+        Prefs.setSherpaEngine(this, sherpa.isChecked());
         Prefs.setCloudEngine(this, cloud.isChecked());
         Prefs.setLang(this, Languages.tag(language.getSelectedItemPosition()));
         Prefs.setLang2(this, Languages.tag(language2.getSelectedItemPosition()));

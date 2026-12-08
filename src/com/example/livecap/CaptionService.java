@@ -218,6 +218,12 @@ public class CaptionService extends Service {
         acquireWakeLock();
         if (Prefs.lan(this)) streamer.start();
         updateNotification();
+        if (Prefs.sherpaEngine(this)) {
+            status = "Sherpa offline listening";
+            SherpaOfflineAsr.getInstance(this).start();
+            updateNotification();
+            return;
+        }
         if (Prefs.cloudEngine(this)) {
             status = "Cloud Whisper listening";
             CaptionCloudAsr.getInstance(this).start(Prefs.lang(this));
@@ -237,6 +243,7 @@ public class CaptionService extends Service {
         recording = false;
         gateActive = false;
         CaptionCloudAsr.getInstance(this).stop();
+        SherpaOfflineAsr.getInstance(this).stop();
         handler.removeCallbacksAndMessages(restartToken);
         if (gateThread != null) gateThread.interrupt();
         if (recognizer != null) {
@@ -260,7 +267,7 @@ public class CaptionService extends Service {
     }
 
     private void startListening() {
-        if (!recording || listening || Prefs.cloudEngine(this)) return;
+        if (!recording || listening || Prefs.cloudEngine(this) || Prefs.sherpaEngine(this)) return;
         if (recognizer == null) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(listener);
@@ -621,6 +628,7 @@ public class CaptionService extends Service {
         handler.removeCallbacksAndMessages(null);
         emergencyFlush(getApplicationContext());
         CaptionCloudAsr.getInstance(this).stop();
+        SherpaOfflineAsr.getInstance(this).stop();
         if (recognizer != null) { try { recognizer.destroy(); } catch (Throwable ignored) {} }
         if (wakeLock.isHeld()) wakeLock.release();
         streamer.stop();

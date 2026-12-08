@@ -28,6 +28,7 @@ public final class Prefs {
     private static final String SOUND_ALERT = "sound_alert";
     private static final String FALLBACK = "fallback";
     private static final String ENGINE = "engine";
+    private static final String SHERPA = "sherpa";
 
     private Prefs() {}
 
@@ -137,4 +138,7 @@ public final class Prefs {
 
     public static boolean cloudEngine(Context c) { return p(c).getBoolean(ENGINE, true); }
     public static void setCloudEngine(Context c, boolean v) { p(c).edit().putBoolean(ENGINE, v).apply(); }
+
+    public static boolean sherpaEngine(Context c) { return p(c).getBoolean(SHERPA, false); }
+    public static void setSherpaEngine(Context c, boolean v) { p(c).edit().putBoolean(SHERPA, v).apply(); }
 }

@@ -75,6 +75,7 @@
                 <action android:name="com.example.livecap.TEST_CAPTION" />
                 <action android:name="com.example.livecap.TEST_CRASH" />
                 <action android:name="com.example.livecap.TEST_FINAL" />
+                <action android:name="com.example.livecap.TEST_SHERPA" />
             </intent-filter>
         </receiver>
     </application>
