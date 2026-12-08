@@ -26,7 +26,7 @@ import android.widget.Toast;
 public class SettingsActivity extends Activity {
     private Spinner language, language2;
     private CheckBox offline, battery, autoLaunch, autoBoot, remote, lan, saveLocal,
-            dual, punctuate, keepOn, soundAlert, fallback;
+            dual, punctuate, keepOn, soundAlert, fallback, cloud;
     private EditText workerUrl, room, token, textSizeField;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -74,6 +74,7 @@ public class SettingsActivity extends Activity {
         speech.addView(label("Second language (for bilingual mode)"));
         speech.addView(language2Spinner, fullWidth());
 
+        cloud = check(speech, "Cloud Whisper - high accuracy via workers.dev (needs internet)", Prefs.cloudEngine(this));
         offline = check(speech, "Offline only - never send audio to the cloud", Prefs.offline(this));
         fallback = check(speech, "If offline pack is missing, try other languages then network", Prefs.fallback(this));
         dual = check(speech, "Bilingual mode - alternate between both languages", Prefs.dual(this));
@@ -164,6 +165,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void save() {
+        Prefs.setCloudEngine(this, cloud.isChecked());
         Prefs.setLang(this, Languages.tag(language.getSelectedItemPosition()));
         Prefs.setLang2(this, Languages.tag(language2.getSelectedItemPosition()));
         Prefs.setDual(this, dual.isChecked());

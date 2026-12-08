@@ -1,4 +1,4 @@
-# Validation report (v1.4.0)
+# Validation report (v2.0.0)
 
 Validated with a signed APK on an Android 15 (API 35) x86_64 emulator with KVM.
 
@@ -23,6 +23,8 @@ Validated with a signed APK on an Android 15 (API 35) x86_64 emulator with KVM.
 | Worker SSE path fix + tidy transcript | Pass — viewer HTML uses `/r/<room>/events`; `/r/<room>/transcript` returned 4 merged lines for a fresh room |
 | Empty-caption diagnosis | Confirmed on emulator: `SodaSpeechRecognizer: Failed to get language pack of required locale: error 13` for en-GB; app now falls through languages then network, and reached `Listening...` after fallback |
 | One-tap online mode + speech settings buttons | Added to home screen; Settings fallback toggle added |
+| Cloud Whisper engine | Worker `/asr` endpoint deployed with AI binding; app captured 10 s PCM, uploaded WAV, got `HTTP 200` and a text reply (empty because emulator has no speech input) |
+| Cloud engine setting | "Cloud Whisper" checkbox added to Settings, default on |
 
 Worker: `https://livecap-share.hheylau.workers.dev` (deployed on Cloudflare, KV binding `CAPTIONS`, secret `PUBLISH_TOKEN`, workers.dev subdomain enabled).
 

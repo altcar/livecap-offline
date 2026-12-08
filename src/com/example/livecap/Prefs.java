@@ -27,6 +27,7 @@ public final class Prefs {
     private static final String KEEP_ON = "keep_on";
     private static final String SOUND_ALERT = "sound_alert";
     private static final String FALLBACK = "fallback";
+    private static final String ENGINE = "engine";
 
     private Prefs() {}
 
@@ -133,4 +134,7 @@ public final class Prefs {
 
     public static boolean fallback(Context c) { return p(c).getBoolean(FALLBACK, true); }
     public static void setFallback(Context c, boolean v) { p(c).edit().putBoolean(FALLBACK, v).apply(); }
+
+    public static boolean cloudEngine(Context c) { return p(c).getBoolean(ENGINE, true); }
+    public static void setCloudEngine(Context c, boolean v) { p(c).edit().putBoolean(ENGINE, v).apply(); }
 }

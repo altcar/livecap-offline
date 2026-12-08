@@ -217,11 +217,17 @@ public class CaptionService extends Service {
         store.ensureOpen();
         acquireWakeLock();
         if (Prefs.lan(this)) streamer.start();
+        updateNotification();
+        if (Prefs.cloudEngine(this)) {
+            status = "Cloud Whisper listening";
+            CaptionCloudAsr.getInstance(this).start(Prefs.lang(this));
+            updateNotification();
+            return;
+        }
         if (recognizer == null) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(listener);
         }
-        updateNotification();
         if (Prefs.batterySaver(this)) startGate();
         else handler.postDelayed(new Runnable() { public void run() { startListening(); } }, 150);
     }
@@ -230,6 +236,7 @@ public class CaptionService extends Service {
         if (!recording && recognizer == null && !gateActive) return;
         recording = false;
         gateActive = false;
+        CaptionCloudAsr.getInstance(this).stop();
         handler.removeCallbacksAndMessages(restartToken);
         if (gateThread != null) gateThread.interrupt();
         if (recognizer != null) {
@@ -253,7 +260,7 @@ public class CaptionService extends Service {
     }
 
     private void startListening() {
-        if (!recording || listening) return;
+        if (!recording || listening || Prefs.cloudEngine(this)) return;
         if (recognizer == null) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(listener);
@@ -613,6 +620,7 @@ public class CaptionService extends Service {
         gateActive = false;
         handler.removeCallbacksAndMessages(null);
         emergencyFlush(getApplicationContext());
+        CaptionCloudAsr.getInstance(this).stop();
         if (recognizer != null) { try { recognizer.destroy(); } catch (Throwable ignored) {} }
         if (wakeLock.isHeld()) wakeLock.release();
         streamer.stop();

@@ -1,4 +1,4 @@
-# LiveCap Offline v1.4.0
+# LiveCap v2.0.0 - high-accuracy cloud ASR + offline fallback
 
 An installable Android app that shows live captions on screen and streams them to any device through Cloudflare Workers — no same-Wi-Fi requirement.
 
@@ -49,6 +49,19 @@ Google's app uses private/proprietary APIs and models. With only public Android 
 - hearing-aid amplification / private Samsung lockscreen widgets.
 
 The UI and the feasible functional surface are reproduced; the proprietary internals are not.
+
+## High-accuracy engine (v2.0.0)
+
+The default engine is **Cloud Whisper**: the app captures 16 kHz mono PCM with `AudioRecord`, packs 10-second WAV chunks, base64-encodes them and POSTs to `/r/<room>/asr` on `livecap-share.hheylau.workers.dev`. The Worker calls `@cf/openai/whisper-large-v3-turbo` through Workers AI (free allowance 10,000 neurons/day ≈ 3.5 hours of audio) and returns text. That text goes through the same de-duplicating merge, local save and live streaming pipeline.
+
+- Much better accuracy than Android's built-in offline recognizer, including en-GB, en-IN and Cantonese HK (`zh` language hint).
+- No API key in the app: the publish/ASR token is shared with the Worker.
+- Needs internet. If you want Android's built-in recognizer instead, untick "Cloud Whisper" in Settings.
+- Latency is roughly one 10-second chunk plus inference (typically 2–5 s per chunk).
+
+### Tiny offline alternatives (not yet bundled)
+
+If you need fully offline with better accuracy than Android's built-in recognizer, the best current option is `sherpa-onnx` with a streaming **Zipformer** (14–20M params, ~24–73 MB int8; RTF well below 1 on phones). For Cantonese, `SenseVoiceSmall` int8 (~240 MB) covers zh/en/ja/ko/yue but is segment-based rather than true streaming. `whisper.cpp` tiny/base is a weaker choice for live captions: naive streaming loops run about 5× slower than real time on Android. These require native JNI libraries and model files, so they are not in this APK yet.
 
 ## Why captions can be empty (v1.4.0 fix)
 

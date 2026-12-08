@@ -128,6 +128,31 @@ async function handleRoom(request, env, url, room) {
     return json({ ok: true, room: room, key: key });
   }
 
+  if (path.endsWith("/asr")) {
+    if (request.method !== "POST") return json({ error: "POST required" }, 405);
+    if (!env.PUBLISH_TOKEN || request.headers.get("X-LiveCap-Token") !== env.PUBLISH_TOKEN) {
+      return json({ error: "unauthorized" }, 401);
+    }
+    let body;
+    try { body = await request.json(); } catch (_) { return json({ error: "invalid json" }, 400); }
+    if (!body.audio) return json({ error: "audio required" }, 400);
+    try {
+      const input = {
+        audio: String(body.audio),
+        task: "transcribe",
+        vad_filter: true,
+        condition_on_previous_text: false,
+      };
+      if (body.language) input.language = String(body.language).slice(0, 20);
+      if (body.initial_prompt) input.initial_prompt = String(body.initial_prompt).slice(0, 500);
+      const out = await env.AI.run("@cf/openai/whisper-large-v3-turbo", input);
+      const text = out && (out.text || (out.transcription_info && out.transcription_info.text)) || "";
+      return json({ text: String(text), room: room });
+    } catch (e) {
+      return json({ error: "ASR failed: " + (e && e.message ? e.message : String(e)) }, 502);
+    }
+  }
+
   if (path.endsWith("/events")) {
     let interval;
     let last = null;
